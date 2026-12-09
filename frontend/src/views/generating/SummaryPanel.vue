@@ -46,8 +46,9 @@
           </div>
         </div>
       </div>
-      <!-- 编辑器工具栏 / Editor toolbar（非预览态与正文框并存，不能是预览的 else 分支） -->
-      <div class="gen-ta-toolbar" v-if="hasSummary && !(proposal && previewMode)">
+      <!-- 编辑器工具栏 / Editor toolbar（非预览态与正文框并存，不能是预览的 else 分支）
+           不依赖 hasSummary：手动创建的会议没有生成纪要，也要能从这里开始写 -->
+      <div class="gen-ta-toolbar" v-if="!(proposal && previewMode)">
         <button v-if="!isEditing" class="gen-ta-edit-btn" @click="startEdit">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
           {{ t('generating.toolbar.edit') }}
@@ -75,6 +76,8 @@
           :readonly="!isEditing"
           :placeholder="t('generating.summary.placeholder')"
           spellcheck="false"
+          @click="onReadonlyClick"
+          @dblclick="onReadonlyDblClick"
           @input="onInput"
           @mouseup="onSelectionChange"
           @keyup="onSelectionChange"
@@ -207,6 +210,16 @@ function startEdit() {
     textareaEl.value?.focus()
     autoGrow()
   })
+}
+
+/** 只读态：空纪要直接点一下就能写（无内容可看，不该还要求先点「编辑」） */
+function onReadonlyClick() {
+  if (!isEditing.value && props.summaryMd.trim() === '') startEdit()
+}
+
+/** 只读态：双击正文进入编辑，与占位文案「双击此处开始编辑纪要…」一致 */
+function onReadonlyDblClick() {
+  if (!isEditing.value) startEdit()
 }
 
 function finishEdit() {

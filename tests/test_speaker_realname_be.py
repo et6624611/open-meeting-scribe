@@ -15,8 +15,11 @@ import pytest
 from core.pipeline import _collect_speaker_names
 from core.speakers import (
     is_unnamed_speaker,
+    normalize_roster,
     normalize_speaker_mapping,
     normalize_speaker_name,
+    resolve_roster,
+    roster_names,
 )
 
 # ============================================================
@@ -239,6 +242,44 @@ def test_binding_overwrite_on_empty_slot():
     assert merged == {0: "王五", 1: ""}
     # 归一化后真实名保留、空位仍空（绑定回填链路不被归一化吞名）
     assert normalize_speaker_mapping(merged) == {0: "王五", 1: ""}
+
+
+# ============================================================
+# 5. 参会人名单（roster）：档案 UUID 引用 + 改名实时解析
+# ============================================================
+
+def test_normalize_roster_legacy_strings_and_entries():
+    """旧字符串数组与条目混存：归一为 {id,name}，去空去重。"""
+    raw = ["张三", "  ", "张三", {"id": "u1", "name": "旧名"}, {"name": "李四"}]
+    assert normalize_roster(raw) == [
+        {"id": "", "name": "张三"},
+        {"id": "u1", "name": "旧名"},
+        {"id": "", "name": "李四"},
+    ]
+    assert normalize_roster(None) == []
+
+
+def test_resolve_roster_uses_live_profile_name():
+    """档案改名后，读取侧按 id 取当前姓名；手打名保持存取名。"""
+    raw = [{"id": "u1", "name": "旧名"}, "李四"]
+    assert resolve_roster(raw, {"u1": "新名"}) == [
+        {"id": "u1", "name": "新名"},
+        {"id": "", "name": "李四"},
+    ]
+    assert roster_names(raw, {"u1": "新名"}) == ["新名", "李四"]
+
+
+def test_resolve_roster_falls_back_when_profile_missing():
+    """档案被删除时退回存取名，不丢条目。"""
+    raw = [{"id": "gone", "name": "旧名"}]
+    assert resolve_roster(raw, {}) == [{"id": "gone", "name": "旧名"}]
+
+
+def test_resolve_roster_backfills_legacy_name_unique_match():
+    """旧格式纯姓名若在档案中唯一命中，读取侧补挂 id（后续改名可实时跟随）。"""
+    assert resolve_roster(["张三"], {"u1": "张三"}) == [{"id": "u1", "name": "张三"}]
+    # 重名不猜 / Ambiguous names stay unlinked
+    assert resolve_roster(["张三"], {"u1": "张三", "u2": "张三"}) == [{"id": "", "name": "张三"}]
 
 
 # ============================================================

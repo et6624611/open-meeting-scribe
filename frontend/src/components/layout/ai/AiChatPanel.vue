@@ -42,7 +42,7 @@
     @update:pending-tier="$emit('update:pendingTier', $event)"
     @apply-new-session="$emit('applyNewSession')"
     @stop-generation="$emit('stopGeneration')"
-    @edit-resend="$emit('editResend', $event)"
+    @edit-resend="onEditResend"
     @raise-tier="$emit('raiseTier')"
     @raise-tier-preset="$emit('raiseTierPreset')"
   />
@@ -150,7 +150,7 @@ defineProps<{
   boardProposal: BoardProposal | null
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   (e: 'send'): void
   (e: 'stopGeneration'): void
   (e: 'acceptRewrite', content: string): void
@@ -184,6 +184,15 @@ defineEmits<{
   (e: 'update:agentModel', val: string): void
   (e: 'editResend', index: number, text: string, override: { mode: 'qa' | 'agent'; model?: string; agentModel?: string; scope?: ChatScope }): void
 }>()
+
+/** 透传全部参数：$event 只带首个入参，会丢掉文本与轮级覆盖 */
+function onEditResend(
+  index: number,
+  text: string,
+  override: { mode: 'qa' | 'agent'; model?: string; agentModel?: string; scope?: ChatScope },
+) {
+  emit('editResend', index, text, override)
+}
 
 /** 对外暴露：feedRef（消息流滚动）、inputRef（聚焦/选点）、resizeInput（高度重算） */
 defineExpose({

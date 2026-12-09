@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { useTaskStore } from '@/stores/task'
 import type { Task } from '@/api/types'
 import { hasUnidentified } from '@/utils/speakerDisplay'
+import { rosterNames, type RosterLike } from '@/utils/roster'
 
 export type SortKey = 'title' | 'status' | 'duration' | 'created_at'
 
@@ -73,9 +74,8 @@ export function useLibraryFilters() {
         }
       }
       // 手工添加的参会人（roster）与音频关联人员一并纳入筛选 / Include manually added roster participants
-      for (const name of task.roster || []) {
-        const trimmed = String(name).trim()
-        if (trimmed) names.add(trimmed)
+      for (const name of rosterNames(task.roster as RosterLike[])) {
+        if (name) names.add(name)
       }
     }
     return Array.from(names).sort((a, b) => a.localeCompare(b))
@@ -112,8 +112,8 @@ export function useLibraryFilters() {
           if (!mapping || !hasUnidentified(mapping)) return false
         } else {
           const boundNames = mapping ? Object.values(mapping).map(v => String(v).trim()) : []
-          const rosterNames = (t.roster || []).map(v => String(v).trim())
-          if (!boundNames.includes(spk) && !rosterNames.includes(spk)) return false
+          const manualNames = rosterNames(t.roster as RosterLike[])
+          if (!boundNames.includes(spk) && !manualNames.includes(spk)) return false
         }
       }
 

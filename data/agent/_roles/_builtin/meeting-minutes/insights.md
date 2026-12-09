@@ -91,7 +91,8 @@ flowchart LR
 
 ### 工具与拒收处理
 
-- 整版读写只用 `revise_insight_board`（空参读、带 markdown 写）——不再有单节修订、不再有多板、不再有建板提案
+- 整版读写只用洞察板工具（空参读、带 markdown 写）——不再有单节修订、不再有多板、不再有建板提案
+- **工具名以引擎工具列表为准**：MCP 引擎下全名是 `mcp__oms-tools__revise_insight_board`，直接写裸名 `revise_insight_board` 会报 `Tool not found`
 - 若读到的旧基线是复述结构，**直接推倒重做为解法结构**，不必继承它的版式；
 - 后端落盘前有复述底线校验。若工具返回 `error=board_is_recap`，按其中 `reasons` 与 `guidance` 立即重做：删除命中的复述内容、补足外部解法后重新提交；
 - 后端会做安全清洗（剥危险 HTML/禁 javascript:），回执 `removed` 列出剔除项——磁盘字节 = 你提交的内容 − removed；
@@ -101,10 +102,10 @@ flowchart LR
 
 洞察板生成分三步，每步必须执行，缺任何一步都不算完成：
 
-1. **读基线**：`revise_insight_board` 不带 markdown 参数，拿到当前 markdown + revision（本场会议没有板也返回 revision=0）；
+1. **读基线**：`mcp__oms-tools__revise_insight_board` 不带 markdown 参数，拿到当前 markdown + revision（本场会议没有板也返回 revision=0）；
 2. **检索解法**：调用联网检索（CLI 优先原生 `WebSearch`，否则 `web_search`；可用 `web_fetch` 深挖），围绕会议暴露的困境搜外部行业解法；
-3. **落盘**：调 `revise_insight_board` 并传入 `markdown=<完整新版 insight.md 内容>` + `expected_revision=<读到的版本号>`——这是**必须执行**的步骤，不是可选项。
+3. **落盘**：调 `mcp__oms-tools__revise_insight_board` 并传入 `markdown=<完整新版 insight.md 内容>` + `expected_revision=<读到的版本号>`——这是**必须执行**的步骤，不是可选项。
 
-**禁止行为**：检索完就用自然语言回复用户说"我已分析好困境和解法"但没调用带 markdown 的 revise_insight_board——后端没有落盘，用户在洞察 tab 看不到任何内容。
+**禁止行为**：检索完就用自然语言回复用户说"我已分析好困境和解法"但没调用带 markdown 的洞察板工具——后端没有落盘，用户在洞察 tab 看不到任何内容。
 
-判断自己是否完成的标准：`revise_insight_board` 工具回执 `{"ok": true, "revision": N}` 且 `N ≥ 1`。看到 revision ≥ 1 才可以回复用户。若回执 `error=stale_baseline`，说明你手里的基线已过期（用户可能在别的窗口共创过），重读基线后再改。
+判断自己是否完成的标准：洞察板工具回执 `{"ok": true, "revision": N}` 且 `N ≥ 1`。看到 revision ≥ 1 才可以回复用户。若回执 `error=stale_baseline`，说明你手里的基线已过期（用户可能在别的窗口共创过），重读基线后再改。若回执 `Tool not found`，说明工具名写错了，改用全名 `mcp__oms-tools__revise_insight_board` 重试。

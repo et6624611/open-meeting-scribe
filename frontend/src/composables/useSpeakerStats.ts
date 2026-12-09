@@ -4,6 +4,7 @@
 import { ref, computed, type ComputedRef, type Ref } from 'vue'
 import { fetchTasks } from '@/api/tasks'
 import type { Task, FlatTranscriptLine, DecisionItem } from '@/api/types'
+import { toRosterEntries, type RosterLike } from '@/utils/roster'
 
 export interface MeetingStat {
   task_id: string
@@ -140,11 +141,13 @@ function computeStats(profiles: SpeakerProfile[]) {
       }
     })
 
-    // 参与判定②：手工添加的参会人（roster 姓名）——已按声纹登记过的名字不重复计入
-    const rosterNames = new Set((task.roster || []).map(n => (n || '').trim()).filter(Boolean))
-    rosterNames.forEach(name => {
-      for (const id of idsByName.get(name) || []) {
-        if (voiceprintUuids.has(id)) continue
+    // 参与判定②：手工添加的参会人（roster）——带档案 UUID 的直接命中，手打名按姓名反查；
+    // 已按声纹登记过的人不重复计入 / Roster participants: id first, name fallback
+    const rosterEntries = toRosterEntries(task.roster as RosterLike[])
+    rosterEntries.forEach(entry => {
+      const ids = entry.id ? [entry.id] : (idsByName.get(entry.name) || [])
+      for (const id of ids) {
+        if (!stats[id] || voiceprintUuids.has(id)) continue
         stats[id].meetings.push({
           task_id: taskId,
           title: taskTitle,

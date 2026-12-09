@@ -14,7 +14,7 @@ if (!globalThis.CSS) {
 }
 
 // ── 打桩：状态字典与演变归属（facade 级 mock，不碰真实 HTTP） ──
-const { STATUSES, EVOLUTION, TODOS } = vi.hoisted(() => {
+const { STATUSES, EVOLUTION, TODOS, TOPICS } = vi.hoisted(() => {
   const statuses = [
     { id: 'to_decide', name: '待决策', name_en: 'To decide', color: 'var(--accent)', closing: false, system: true },
     { id: 'in_progress', name: '进行中', name_en: 'In progress', color: 'var(--accent)', closing: false, system: false },
@@ -36,10 +36,33 @@ const { STATUSES, EVOLUTION, TODOS } = vi.hoisted(() => {
       latest: { task_id: 't2', decision_id: 'b1', title: '新决策', meeting_title: '新会议' },
     },
   }
-  return { STATUSES: statuses, EVOLUTION: evolution, TODOS: decisions }
+  // 内嵌关联面板的数据源：同一议题在两场会议的节点
+  const main = {
+    ...decisions[0], task_id: 't1', meeting_title: '本会议', meeting_date: '2026-11-01',
+    status_color: 'var(--accent)', status_closing: false,
+  }
+  const historyNode = {
+    id: 'b1', text: '新决策', title: '新决策', done: false, status: 'to_decide',
+    task_id: 't2', meeting_title: '新会议', meeting_date: '2026-11-20',
+    status_color: 'var(--accent)', status_closing: false,
+  }
+  const topics = [
+    {
+      topic_key: 'k1', kb_id: null, kb_name: null, title: '预算调整议题',
+      main, history: [historyNode], size: 2, meeting_count: 2, confidence: 1,
+    },
+  ]
+  return { STATUSES: statuses, EVOLUTION: evolution, TODOS: decisions, TOPICS: topics }
 })
 
-vi.mock('@/api/decisions', () => ({ fetchTaskEvolution: vi.fn(async () => EVOLUTION) }))
+vi.mock('@/api/decisions', () => ({
+  fetchTaskEvolution: vi.fn(async () => EVOLUTION),
+  fetchFlowTopics: vi.fn(async () => TOPICS),
+}))
+vi.mock('@/api/notes', () => ({
+  updateDecision: vi.fn(async () => {}),
+  deleteDecision: vi.fn(async () => {}),
+}))
 vi.mock('@/api/decisionStatuses', () => ({
   fetchStatuses: vi.fn(async () => STATUSES),
   statusLabel: (item: { name: string; name_en: string }, locale: string) =>
@@ -56,6 +79,21 @@ const ZH = {
     meeting_evo_from_banner: '来自决策中心 · 正在查看「{title}」的演变上下文',
     meeting_evo_banner_goto_center: '回决策中心',
     meeting_evo_banner_dismiss: '关闭横幅',
+    related_title: '跨会议关联',
+    related_count: '{count} 个议题',
+    related_hint: 'hint',
+    related_expand_all: '展开全部',
+    related_collapse_all: '收起全部',
+    related_loading: '正在加载关联内容…',
+    related_load_failed: '关联内容加载失败',
+    related_item_missing: '该议题的关联内容已发生变化',
+    related_meetings: '跨 {count} 场会议',
+    related_role_main: '最新推进',
+    related_role_history: '历史讨论',
+    related_role_superseded: '已被替代',
+    related_copy: '复制',
+    related_copy_ok: '已复制',
+    related_copy_failed: '复制失败',
   },
   generating: {
     decisions_panel_link: '决策中心',
@@ -72,7 +110,7 @@ const ZH = {
 
 function mountPanel(props: Record<string, unknown> = {}) {
   const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': ZH } })
-  // 面板内以 import 方式直接使用 RouterLink（h 渲染角标），必须提供真实 router 实例
+  // 面板内以 import 方式直接使用 RouterLink（h 渲染来源横幅），必须提供真实 router 实例
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -81,6 +119,7 @@ function mountPanel(props: Record<string, unknown> = {}) {
       { name: 'decisions', path: '/d', component: { template: '' } },
     ],
   })
+  currentRouter = router
   const w = mount(DecisionFlowPanel, {
     attachTo: document.body,
     props: { visible: true, taskId: 't1', decisions: TODOS, ...props },
@@ -98,6 +137,9 @@ function mountPanel(props: Record<string, unknown> = {}) {
   mounted.push(w)
   return w
 }
+
+// 供「不跳页」断言取当前路由实例（内存路由，window.location 不会变化）
+let currentRouter: ReturnType<typeof createRouter>
 
 const tick = (ms = 250) => new Promise(r => window.setTimeout(r, ms))
 
@@ -141,8 +183,56 @@ describe('DecisionFlowPanel 演变角标', () => {
   })
 })
 
-describe('DecisionFlowPanel 节点锚点（?decision=&from=evolution）', () => {
-  it('锚到闭档节点：直接滚动、闪烁高亮，并显示来源横幅', async () => {
+describe('DecisionFlowPanel 跨会议关联内嵌面板', () => {
+  it('默认折叠在决策详情底部', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    await tick(250)
+
+    expect(w.find('.db-link-panel').exists()).toBe(true)
+    expect(w.find('.db-link-body').isVisible()).toBe(false)
+    expect(w.text()).toContain(ZH.decisions.related_title)
+  })
+
+  it('点击演变角标：就地展开并加载关联内容，页面路由不变', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    await tick(250)
+    const before = currentRouter.currentRoute.value.fullPath
+
+    const badgeLink = w.find('.db-evo-badge.is-main .db-evo-badge-link')
+    expect(badgeLink.element.tagName).toBe('BUTTON')
+    await badgeLink.trigger('click')
+    await flushPromises()
+    await tick(250)
+
+    // 不跳页：仍停留在当前会议路由
+    expect(currentRouter.currentRoute.value.fullPath).toBe(before)
+    // 就地展开：关联面板打开，主记录 + 历史节点都渲染为完整卡片
+    expect(w.find('.db-link-body').isVisible()).toBe(true)
+    expect(w.findAll('.db-link-node')).toHaveLength(2)
+    expect(w.text()).toContain(ZH.decisions.related_role_main)
+    expect(w.text()).toContain(ZH.decisions.related_role_history)
+    // 关联会议的核心信息（会议名）随节点展示
+    expect(w.text()).toContain('新会议')
+  })
+
+  it('一键展开全部关联内容', async () => {
+    const w = mountPanel()
+    await flushPromises()
+    await tick(250)
+
+    await w.find('.db-link-expand').trigger('click')
+    await flushPromises()
+    await tick(250)
+
+    expect(w.find('.db-link-body').isVisible()).toBe(true)
+    expect(w.findAll('.db-link-node')).toHaveLength(2)
+    expect(w.find('.db-link-expand').text()).toBe(ZH.decisions.related_collapse_all)
+  })
+})
+
+describe('DecisionFlowPanel 节点锚点（?decision=&from=evolution）', () => {  it('锚到闭档节点：直接滚动、闪烁高亮，并显示来源横幅', async () => {
     const w = mountPanel({ anchorDecisionId: 'c1', fromEvolution: true })
     await flushPromises()
     await tick(250)

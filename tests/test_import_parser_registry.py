@@ -17,6 +17,7 @@ from core.import_parser import (
     CONTENT_TYPE_SUMMARY,
     CONTENT_TYPE_TRANSCRIPT,
     CONTENT_TYPE_UNKNOWN,
+    AtSpeakerLineParser,
     InlineMarkdownParser,
     SpeakerNumberParser,
     SrtParser,
@@ -192,6 +193,62 @@ class TestStandaloneSpeakerParser:
 
 
 # ============================================================
+# AtSpeakerLineParser（飞书妙记 / 智能纪要导出格式）
+# ============================================================
+
+class TestAtSpeakerLineParser:
+    _PARSER = AtSpeakerLineParser()
+
+    _SAMPLE = (
+        "# 智能纪要：费用及合同管理流程方案讨论\n"
+        "\n"
+        "录音时间：2026-12-02 08:42 - 2026-12-02 09:58\n"
+        "河北以岭医院东院区\n"
+        "\n"
+        "@说话人 1  00:00\n"
+        "就类似于是，你比如说发展到前面几年的时候。\n"
+        "\n"
+        "@说话人 2  00:16\n"
+        "对。我直接把你这个业务给你单拎出来。\n"
+        "\n"
+        "@说话人 1  00:22\n"
+        "对。就咱们那个个人业务。\n"
+        "\n"
+        "@说话人 3  01:15:20\n"
+        "然后审核流程也在你们的那边。\n"
+        "> （注：部分内容可能由 AI 生成）"
+    )
+
+    def test_confidence_good(self):
+        assert self._PARSER.confidence(self._SAMPLE, "") >= 0.5
+
+    def test_confidence_no_match(self):
+        assert self._PARSER.confidence("张三：你好", "") == 0.0
+        assert self._PARSER.confidence("王永亮(00:00:28):\n你好", "") == 0.0
+
+    def test_parse_basic(self):
+        dlg = self._PARSER.parse(self._SAMPLE)
+        assert len(dlg) == 3
+        by_sid = {d["speaker_id"]: d for d in dlg}
+        assert len(by_sid[0]["sentences"]) == 2
+        assert by_sid[0]["sentences"][0]["begin_time"] == 0
+        assert by_sid[0]["sentences"][1]["begin_time"] == 22000
+        assert by_sid[1]["sentences"][0]["begin_time"] == 16000
+
+    def test_parse_skips_preamble_and_disclaimer(self):
+        dlg = self._PARSER.parse(self._SAMPLE)
+        all_text = "\n".join(
+            s["text"] for d in dlg for s in d["sentences"]
+        )
+        assert "录音时间" not in all_text
+        assert "河北以岭医院东院区" not in all_text
+        assert "部分内容可能由 AI 生成" not in all_text
+
+    def test_parse_empty(self):
+        assert self._PARSER.parse("") == []
+
+
+# ============================================================
 # InlineMarkdownParser
 # ============================================================
 
@@ -292,6 +349,11 @@ class TestRegistryBestMatch:
         parser = _registry.best_match(text, "")
         assert parser.name == "inline_markdown"
 
+    def test_picks_at_speaker_line_for_feishu_format(self):
+        text = "@说话人 1  00:00\n你好\n\n@说话人 2  00:16\n好的"
+        parser = _registry.best_match(text, "")
+        assert parser.name == "at_speaker_line"
+
     def test_returns_none_for_junk(self):
         assert _registry.best_match("  \n  \n", "") is None
 
@@ -300,7 +362,7 @@ class TestRegistryBestMatch:
         names = [n for n, _ in scores]
         assert "srt" in names
         assert "standalone_speaker" in names
-        assert len(scores) == 5  # 5 parsers registered
+        assert len(scores) == 6  # 6 parsers registered
 
 
 # ============================================================
@@ -324,6 +386,21 @@ class TestParseDocumentContent:
         assert ctype == CONTENT_TYPE_TRANSCRIPT
         assert dialogue is not None
         assert len(dialogue) == 2
+
+    def test_transcript_at_speaker_line(self):
+        # 飞书妙记 / 智能纪要导出：不能被误判为 summary 原文
+        text = (
+            "# 智能纪要：费用及合同管理流程方案讨论\n\n"
+            "录音时间：2026-12-02 08:42 - 2026-12-02 09:58\n\n"
+            "@说话人 1  00:00\n第一句话。\n\n"
+            "@说话人 2  00:16\n第二句话。\n\n"
+            "@说话人 1  00:22\n第三句话。"
+        )
+        ctype, dialogue, summary = parse_document_content(text, "notes.txt")
+        assert ctype == CONTENT_TYPE_TRANSCRIPT
+        assert dialogue is not None
+        assert len(dialogue) == 2
+        assert summary is None
 
     def test_summary_by_markdown_headings(self):
         text = "# 会议纪要\n## 主要结论\n讨论了项目进度\n## 决策事项\n- [ ] 张三完成报表"

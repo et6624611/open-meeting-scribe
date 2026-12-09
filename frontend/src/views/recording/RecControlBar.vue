@@ -28,8 +28,8 @@
           </div>
           <!-- 当前参会人列表 / Current roster -->
           <div class="rec-roster-list" v-if="roster.length > 0">
-            <div v-for="(name, idx) in roster" :key="'r'+idx" class="rec-roster-item">
-              <span class="rec-roster-name">{{ normalizeSpeakerName(name) || t('recording.speaker.default_name') }}</span>
+            <div v-for="(item, idx) in roster" :key="'r'+idx" class="rec-roster-item">
+              <span class="rec-roster-name">{{ normalizeSpeakerName(item.name) || t('recording.speaker.default_name') }}</span>
               <button class="rec-roster-remove" :title="t('recording.roster.remove')" @click="$emit('rosterRemove', idx)">
                 <svg width="8" height="8" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l6 6M9 3l-6 6"/></svg>
               </button>
@@ -92,6 +92,7 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Project } from '@/api/projects'
 import type { Speaker } from '@/api/speakers'
+import type { RosterEntry } from '@/api/types'
 import { getSpeakerColor } from '@/utils/speakerColors'
 import { normalizeSpeakerName } from '@/utils/speakerDisplay'
 import { useDropdownPopup } from '@/composables/useDropdownPopup'
@@ -110,7 +111,7 @@ const props = defineProps<{
   // 参会人 / Roster
   rosterCount: number
   showRosterDropdown: boolean
-  roster: string[]
+  roster: RosterEntry[]
   rosterSearch: string
   filteredRosterSpeakers: Speaker[]
   rosterFocusIdx: number

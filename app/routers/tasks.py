@@ -18,7 +18,7 @@ from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Uploa
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, field_validator
 
-from core import notes_service
+from core import notes_service, speakers
 from core.audio import get_stream_recording_info, is_stream_recording
 from core.fs_atomic import stream_save_upload
 from core.i18n import _
@@ -240,7 +240,7 @@ async def create_transcribe_task(
     return {"task_id": task_id, "status": "pending"}
 
 
-def _with_transcript_layers(task: dict) -> dict:
+def _with_transcript_layers(task: dict, name_by_id: dict[str, str] | None = None) -> dict:
     """响应级附加转写分层（PLAN-TRANSCRIPT-LAYERING）：深拷贝 dialogue 富化 clean_text，
     加 transcript_layers 信封；绝不写回内存 task / 磁盘。列表与详情端点共用。
 
@@ -262,7 +262,10 @@ def _with_transcript_layers(task: dict) -> dict:
                 if isinstance(sentence, dict):
                     enrich_sentence(sentence)
     response["dialogue"] = enriched_dialogue
-    return {**task, **response}
+    result = {**task, **response}
+    # 参会人名单按档案当前姓名解析（改名实时生效） / Resolve roster names against live profiles
+    result["roster"] = speakers.resolve_roster(task.get("roster"), name_by_id)
+    return result
 
 
 # 轻量列表（完成侦测器 5s 轮询用）：只回状态与标识字段，不含 dialogue/chapters/decisions
@@ -281,13 +284,17 @@ _LIST_EXCLUDED_FIELDS = ("dialogue", "realtime_full_transcript")
 _SEARCH_LIMIT = 200
 
 
-def _list_item(task: dict) -> dict:
-    """列表视图单条：剔除重字段，补 has_dialogue / speaker_share / dialogue_duration。"""
+def _list_item(task: dict, name_by_id: dict[str, str] | None = None) -> dict:
+    """列表视图单条：剔除重字段，补 has_dialogue / speaker_share / dialogue_duration。
+
+    参会人名单按档案当前姓名解析（改名实时生效）；name_by_id 由调用方读一次档案后传入，
+    避免逐条读盘。"""
     item = {k: v for k, v in task.items() if k not in _LIST_EXCLUDED_FIELDS}
     share = get_speaker_share(task)
     item["has_dialogue"] = bool(task.get("dialogue"))
     item["speaker_share"] = share
     item["dialogue_duration"] = round(sum(share.values()), 2) if share else 0.0
+    item["roster"] = speakers.resolve_roster(task.get("roster"), name_by_id)
     return item
 
 
@@ -332,10 +339,13 @@ def list_tasks(view: str = "full"):
     )
     if view == "lite":
         payload = [{k: t.get(k) for k in _LIST_LITE_FIELDS if k in t} for t in task_list]
-    elif view == "list":
-        payload = [_list_item(t) for t in task_list]
     else:
-        payload = [_with_transcript_layers(task) for task in task_list]
+        # 档案姓名快照：整批读一次，供参会人名单实时解析 / Read profiles once for the whole batch
+        name_by_id = speakers.get_speaker_name_map()
+        if view == "list":
+            payload = [_list_item(t, name_by_id) for t in task_list]
+        else:
+            payload = [_with_transcript_layers(task, name_by_id) for task in task_list]
     # 预序列化直出：默认 FastAPI jsonable_encoder 会逐元素校验整棵转写树（实测 36MB/76 场耗时 3~8s），
     # 任务数据来自 JSON 落盘，原生可序列化；bytes（个别运行时字段）按旧编码器口径 decode 兜底。
     body = json.dumps(

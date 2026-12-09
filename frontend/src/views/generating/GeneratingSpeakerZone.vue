@@ -283,10 +283,13 @@ import { getSpeakerColor } from '@/utils/speakerColors'
 import { useEscClose } from '@/composables/useEscClose'
 import { createSpeaker, type Speaker } from '@/api/speakers'
 import { resolveDisplayNames } from '@/utils/speakerDisplay'
-import type { VoiceprintMatchItem } from '@/api/types'
+import { toRosterEntries } from '@/utils/roster'
+import type { RosterEntry, VoiceprintMatchItem } from '@/api/types'
 
 interface ZoneSpeaker {
   sid: number
+  /** 已绑定档案 UUID（未绑定为空串） / Bound speaker profile UUID */
+  uuid?: string
   pct: number
   color: string
   name: string
@@ -309,7 +312,7 @@ const props = defineProps<{
     focusIdx: number
   }
   filteredSpeakers: Speaker[]
-  roster: string[]
+  roster: RosterEntry[]
   boundNames: string[]
   allSpeakers: Speaker[]
   /** 声纹识别明细（可空） / Voiceprint match items */
@@ -329,7 +332,7 @@ const emit = defineEmits<{
   (e: 'create-and-bind', speakerId: number, name: string): void
   (e: 'dropdown-keydown', event: KeyboardEvent): void
   (e: 'update:dropdown-search', value: string): void
-  (e: 'roster-add', name: string): void
+  (e: 'roster-add', entry: RosterEntry): void
   (e: 'roster-remove', index: number): void
   /** 运行/重跑声纹识别 / Run or rerun voiceprint match */
   (e: 'run-voiceprint'): void
@@ -388,11 +391,17 @@ function locateUnbound(speakerId: number) {
 }
 
 // ─── 参会人展示口径（前后互斥）/ Visible roster (mutually exclusive with primary bound display) ───
-// 已绑定说话人由主显区（紧凑态标签 / 绑定 chips）承载，参会人区只展示其余名字；idx 保留原列表下标供删除
+// 已绑定说话人由主显区（紧凑态标签 / 绑定 chips）承载，参会人区只展示其余条目；idx 保留原列表下标供删除。
+// 互斥判定：条目档案 UUID 命中已绑定 uuid，或姓名命中已绑定名。
+const boundIds = computed(() =>
+  new Set(props.speakers.filter(s => s.bound && s.uuid).map(s => s.uuid as string))
+)
 const visibleRoster = computed(() =>
-  props.roster
-    .map((name, idx) => ({ name, idx }))
-    .filter(item => !props.boundNames.includes(item.name))
+  toRosterEntries(props.roster)
+    .map((entry, idx) => ({ ...entry, idx }))
+    .filter(item =>
+      !(item.id && boundIds.value.has(item.id)) && !props.boundNames.includes(item.name)
+    )
 )
 
 // ─── 说话人选择器（紧凑态参会人添加） / Speaker picker (compact roster add) ───
@@ -401,10 +410,13 @@ const rosterSearch = ref('')
 const rosterPickerFocusIdx = ref(-1)
 const rosterSearchRef = ref<HTMLInputElement | null>(null)
 
-/** 可选说话人（过滤掉已在 roster 中的） / Available speakers (not yet in roster) */
+/** 可选说话人（过滤掉已在 roster 中的，按档案 UUID 或姓名判定） / Available speakers */
 const filteredRosterSpeakers = computed(() => {
   const q = rosterSearch.value.toLowerCase().trim()
-  let list = props.allSpeakers.filter(s => !props.roster.includes(s.name))
+  const chosen = toRosterEntries(props.roster)
+  let list = props.allSpeakers.filter(
+    s => !chosen.some(r => (r.id && r.id === s.id) || r.name === s.name)
+  )
   if (q) list = list.filter(s => s.name.toLowerCase().includes(q) || (s.role || '').toLowerCase().includes(q))
   return list
 })
@@ -419,7 +431,7 @@ function toggleRosterPicker() {
 }
 
 function selectRosterSpeaker(s: Speaker) {
-  emit('roster-add', s.name)
+  emit('roster-add', { id: s.id, name: s.name })
   rosterSearch.value = ''
   rosterPickerFocusIdx.value = -1
   // 保持选择器打开以便继续添加 / Keep picker open for more additions
@@ -430,8 +442,8 @@ async function createAndAddToRoster() {
   const name = rosterSearch.value.trim()
   if (!name) return
   try {
-    await createSpeaker(name)
-    emit('roster-add', name)
+    const spk = await createSpeaker(name)
+    emit('roster-add', { id: spk.id, name: spk.name })
     rosterSearch.value = ''
     rosterPickerFocusIdx.value = -1
     nextTick(() => rosterSearchRef.value?.focus())

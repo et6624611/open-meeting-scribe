@@ -288,10 +288,10 @@ def _task_text(task: dict) -> str:
     dialogue = " ".join(e["text"] for e in _dialogue_entries(task))
     title = str(task.get("title") or task.get("audio_name") or "")
     # 已绑定 speaker 姓名 + 手工录入参会人（过滤未命名占位/空串）——让按人名检索能命中会议
-    from core.speakers import normalize_speaker_mapping
+    from core.speakers import normalize_speaker_mapping, roster_names
     mapping = normalize_speaker_mapping(task.get("speaker_mapping"))
     bound_names = [name for name in mapping.values() if name]
-    manual_roster = [str(n).strip() for n in (task.get("roster") or []) if str(n).strip()]
+    manual_roster = roster_names(task.get("roster"))
     speaker_names = " ".join(bound_names + manual_roster)
     return "\n".join((title, summary, decisions, dialogue, speaker_names))
 
@@ -509,10 +509,10 @@ def _score_task(
     # 让一次调用能覆盖几十场而不是几场。
     if compact:
         # 已绑定 speaker 姓名 + 手工录入参会人（过滤未命名占位/空串，去重）
-        from core.speakers import normalize_speaker_mapping
+        from core.speakers import normalize_speaker_mapping, roster_names
         _map = normalize_speaker_mapping(task.get("speaker_mapping"))
         bound_names = [name for name in _map.values() if name]
-        manual_roster = [str(n).strip() for n in (task.get("roster") or []) if str(n).strip()]
+        manual_roster = roster_names(task.get("roster"))
         seen: set[str] = set()
         speakers: list[str] = []
         for name in bound_names + manual_roster:

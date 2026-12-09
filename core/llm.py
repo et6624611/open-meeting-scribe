@@ -614,8 +614,9 @@ async def async_chat_completion_with_tools(
     client = _get_async_client()
     headers = _get_headers()
     body = _build_request_body(messages, model, temperature, max_tokens)
-    body["tools"] = tools
-    body["tool_choice"] = tool_choice
+    if tools:
+        body["tools"] = tools
+        body["tool_choice"] = tool_choice
 
     try:
         resp = await client.post(f"{base_url}/chat/completions", headers=headers, json=body)

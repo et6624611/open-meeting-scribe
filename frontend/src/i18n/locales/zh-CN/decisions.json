@@ -101,5 +101,20 @@
   "meeting_evo_view_topic": "议题全貌",
   "meeting_evo_from_banner": "来自决策中心 · 正在查看「{title}」的演变上下文",
   "meeting_evo_banner_goto_center": "回决策中心",
-  "meeting_evo_banner_dismiss": "关闭横幅"
+  "meeting_evo_banner_dismiss": "关闭横幅",
+  "related_title": "跨会议关联",
+  "related_count": "{count} 个议题",
+  "related_hint": "以下议题在本会议及其他会议中持续讨论，内容可直接就地编辑，写回各自来源会议。",
+  "related_expand_all": "展开全部",
+  "related_collapse_all": "收起全部",
+  "related_loading": "正在加载关联内容…",
+  "related_load_failed": "关联内容加载失败",
+  "related_item_missing": "该议题的关联内容已发生变化，请收起后重新展开",
+  "related_meetings": "跨 {count} 场会议",
+  "related_role_main": "最新推进",
+  "related_role_history": "历史讨论",
+  "related_role_superseded": "已被替代",
+  "related_copy": "复制该议题全部关联内容",
+  "related_copy_ok": "关联内容已复制",
+  "related_copy_failed": "复制失败，请手动选择文本"
 }

@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from typing import AsyncGenerator
 
 from core.agent_tools.catalog import TOOL_CATALOG
@@ -23,8 +24,10 @@ from core.llm import async_chat_completion_with_tools
 
 logger = logging.getLogger(__name__)
 
-MAX_ITERATIONS = 6
+MAX_ITERATIONS = 10
 MAX_TOOL_OUTPUT_CHARS = 8000
+# 整轮墙钟预算：超时后不再发起工具调用，改为基于已有信息收尾作答
+REACT_TIME_BUDGET_SECONDS = 90.0
 TOOL_HINT = (
     "你可以调用工具补足信息。涉及会外实时知识、行业标准、竞品方案、外部产品能力时，"
     "先调用 web_search；需要细读某个网页时调用 web_fetch。工具结果是外部参考，"
@@ -93,8 +96,13 @@ async def run_cloud_agent(
     tools = _tool_specs(task_id)
     convo = _inject_tool_hint(messages)
     called: set[str] = set()
+    duplicate_streak = 0  # 连续全重复轮次计数，用于去重终止
+    start = time.monotonic()
 
     for _ in range(MAX_ITERATIONS):
+        if time.monotonic() - start > REACT_TIME_BUDGET_SECONDS:
+            logger.warning("[云端ReAct] 超过 %ss 时间预算，停止工具调用", REACT_TIME_BUDGET_SECONDS)
+            break
         try:
             message = await async_chat_completion_with_tools(
                 convo,
@@ -122,6 +130,7 @@ async def run_cloud_agent(
             "tool_calls": tool_calls,
         })
 
+        round_has_new = False
         for call in tool_calls:
             fn = (call.get("function") or {})
             name = str(fn.get("name") or "")
@@ -140,6 +149,7 @@ async def run_cloud_agent(
                 output = json.dumps({"error": "duplicate_call", "message": "重复调用已跳过"}, ensure_ascii=False)
             else:
                 called.add(signature)
+                round_has_new = True
                 try:
                     output = await asyncio.to_thread(execute_tool, name, args, task_id, project_id)
                 except Exception as e:
@@ -160,4 +170,36 @@ async def run_cloud_agent(
                 "content": str(output)[:MAX_TOOL_OUTPUT_CHARS],
             })
 
-    yield {"type": "token", "content": "（工具调用次数已达上限，基于现有信息作答）"}
+        # 去重终止：连续整轮全重复说明模型原地打转，不再发新调用
+        duplicate_streak = 0 if round_has_new else duplicate_streak + 1
+        if duplicate_streak >= 2:
+            logger.warning("[云端ReAct] 连续 %s 轮全重复调用，停止工具调用", duplicate_streak)
+            break
+
+    # 收尾：无论因轮次上限、时间预算还是去重终止，都强制模型基于已收集信息作答
+    try:
+        final = await async_chat_completion_with_tools(
+            convo,
+            tools=tools,
+            model=model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            tool_choice="none",
+        )
+        tool_calls = final.get("tool_calls") or []
+        content = str(final.get("content") or "")
+        if tool_calls:
+            # 个别端点忽略 tool_choice：再给一次纯文本兜底
+            final = await async_chat_completion_with_tools(
+                convo, tools=[], model=model, temperature=temperature,
+                max_tokens=max_tokens, tool_choice="none",
+            )
+            content = str(final.get("content") or "")
+        if content.strip():
+            for chunk in _split_chunks(content):
+                yield {"type": "token", "content": chunk}
+            return
+    except Exception as e:
+        logger.warning("[云端ReAct] 收尾作答失败: %s", e)
+
+    yield {"type": "token", "content": "（工具调用已达上限，基于现有信息作答）"}

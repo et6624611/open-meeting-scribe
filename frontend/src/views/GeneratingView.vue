@@ -352,6 +352,7 @@ import { useSummaryProposal } from '@/composables/useSummaryProposal'
 import { useNotesProposal } from '@/composables/useNotesProposal'
 import { useAiInsights } from '@/composables/useAiInsights'
 import { useMeetingRoster } from '@/composables/useMeetingRoster'
+import { toRosterEntries, rosterKey, type RosterLike } from '@/utils/roster'
 import { useTitleRename } from '@/composables/useTitleRename'
 import { useInsightBoardPolling } from '@/composables/useInsightBoardPolling'
 import { useIdeLauncher } from '@/composables/useIdeLauncher'
@@ -597,26 +598,33 @@ watch(() => data.task.value, (t) => {
 
 // ─── 说话人绑定 → 参会人自动同步 / Speaker binding → roster auto-sync ───
 // L3：占位名不入 roster（判定器命中即跳过同步，设计稿 §3.2）
-const boundNames = computed(() =>
-  bindingLegend.value.filter(b => b.bound && !isPlaceholderName(b.displayName)).map(b => b.displayName)
+// 条目带档案 UUID：改名后由后端按档案当前姓名解析；手动添加的条目永不被自动清理。
+const boundEntries = computed(() =>
+  bindingLegend.value
+    .filter(b => b.bound && !isPlaceholderName(b.displayName))
+    .map(b => ({ id: b.uuid || '', name: b.displayName }))
 )
+const boundNames = computed(() => boundEntries.value.map(e => e.name))
 
-watch(boundNames, (names) => {
-  const currentRoster = [...rosterComposable.roster.value]
-  const manualNames = rosterComposable.manualNames
+watch(boundEntries, (entries) => {
+  const current = toRosterEntries(rosterComposable.roster.value as RosterLike[])
+  const manualKeys = rosterComposable.manualKeys
   let changed = false
   // 新增：绑定的人自动加入 roster / Auto-add bound speakers to roster
-  for (const name of names) {
-    if (!currentRoster.includes(name)) {
-      currentRoster.push(name)
+  for (const entry of entries) {
+    if (!current.some(r => (entry.id && r.id === entry.id) || r.name === entry.name)) {
+      current.push(entry)
       changed = true
     }
   }
-  // 移除：仅移除不再绑定的「自动同步」名字，保留手动添加的 / Only remove auto-synced names no longer bound; preserve manual adds
-  const nameSet = new Set(names)
-  const before = currentRoster.length
-  rosterComposable.roster.value = currentRoster.filter(n => nameSet.has(n) || manualNames.has(n))
-  if (rosterComposable.roster.value.length !== before) changed = true
+  // 移除：仅移除不再绑定的「自动同步」条目，保留手动添加的 / Only drop auto-synced entries no longer bound
+  const boundIds = new Set(entries.map(e => e.id).filter(Boolean))
+  const nameSet = new Set(entries.map(e => e.name))
+  const next = current.filter(r =>
+    (r.id && boundIds.has(r.id)) || nameSet.has(r.name) || manualKeys.has(rosterKey(r))
+  )
+  if (next.length !== current.length) changed = true
+  rosterComposable.roster.value = next
   if (changed) rosterComposable.persist()
 })
 

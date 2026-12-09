@@ -373,6 +373,86 @@ class StandaloneSpeakerParser(BaseParser):
 _registry.register(StandaloneSpeakerParser())
 
 
+class AtSpeakerLineParser(BaseParser):
+    """飞书妙记 / 智能纪要导出格式：@说话人 N  MM:SS 单独一行，内容在下一行。
+
+    例 / Example:
+        @说话人 1  00:00
+        就类似于是，你比如说发展到前面几年的时候……
+
+        @说话人 2  00:16
+        对。我直接把你这个业务给你单拎出来。
+
+    说明：标题/录音时间/地点等首个说话人之前的导言直接忽略；
+    末尾「> （注：部分内容可能由 AI 生成）」等引用行也忽略。
+    """
+    name = "at_speaker_line"
+
+    _RE = re.compile(
+        r"^@\s*(?P<name>.+?)\s+(?P<time>\d{1,2}:\d{2}(?::\d{2})?)\s*$"
+    )
+
+    def confidence(self, text: str, filename: str = "") -> float:
+        non_empty = [ln.strip() for ln in text.split("\n") if ln.strip()]
+        if not non_empty:
+            return 0.0
+        hits = sum(1 for ln in non_empty if self._RE.match(ln))
+        ratio = hits / len(non_empty)
+        if hits >= 3 and ratio >= 0.15:
+            return min(0.90, 0.5 + ratio)
+        if hits >= 1 and ratio >= 0.05:
+            return 0.35
+        return 0.0
+
+    def parse(self, text: str) -> list[dict]:
+        entries: list[dict] = []
+        speaker_map: dict[str, int] = {}
+        speaker_counter = 0
+        active_sid: int | None = None
+        active_begin_ms = 0
+        content_buffer: list[str] = []
+
+        def _flush_buffer():
+            nonlocal content_buffer
+            if content_buffer and active_sid is not None:
+                content = "\n".join(content_buffer).strip()
+                if content:
+                    entries.append({
+                        "text": content,
+                        "speaker_id": active_sid,
+                        "begin_time": active_begin_ms,
+                        "end_time": 0,
+                    })
+            content_buffer = []
+
+        for raw in text.split("\n"):
+            line = raw.strip()
+            if not line:
+                continue
+            # 跳过标题、引用（免责声明）等非正文行 / Skip headings and blockquote lines
+            if line.startswith("#") or line.startswith(">"):
+                continue
+            m = self._RE.match(line)
+            if m:
+                _flush_buffer()
+                name = m.group("name").strip()
+                sid = _get_or_assign_speaker(name, speaker_map, speaker_counter)
+                if sid == speaker_counter:
+                    speaker_counter += 1
+                active_sid = sid
+                active_begin_ms = _parse_time_str(m.group("time"))
+                continue
+            # 首个说话人之前的导言（录音时间/地点）忽略 / Ignore preamble before first speaker
+            if active_sid is not None:
+                content_buffer.append(line)
+
+        _flush_buffer()
+        return _group_entries_into_dialogue(entries, speaker_map)
+
+
+_registry.register(AtSpeakerLineParser())
+
+
 class InlineMarkdownParser(BaseParser):
     """同行说话人格式：**张三**：内容 或 [00:12:30] 张三：内容 / Inline speaker formats."""
     name = "inline_markdown"

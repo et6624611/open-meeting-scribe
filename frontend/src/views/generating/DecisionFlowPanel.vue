@@ -52,6 +52,9 @@
       <div class="flow-empty-hint">{{ t('generating.decisions.flow_empty_hint') }}</div>
     </div>
 
+    <!-- 跨会议关联内容：内嵌于本会议决策详情底部，默认折叠，点击演变角标就地展开，不跳页 -->
+    <DecisionLinkPanel ref="relatedPanelRef" :topics="relatedTopics" />
+
     <!-- 添加决策：与决策中心手动补录共用同一弹层表单（DC-UNIFY-01） / Add decision: same dialog as the center's manual entry -->
     <div class="decisions-add-bar">
       <button class="decisions-add-btn" @click="emit('add')">
@@ -70,9 +73,10 @@ import type { DecisionItem } from '@/api/types'
 import type { DecisionPatch } from '@/api/notes'
 import { fetchTaskEvolution, type NodeEvolution } from '@/api/decisions'
 import { useDecisionStatuses } from '@/composables/useDecisionStatuses'
-import { meetingNodeLink, topicCenterLink } from '@/views/decisionEvolutionNav'
+import { topicCenterLink } from '@/views/decisionEvolutionNav'
 import { statusOf } from './decisionFlowLogic'
 import DecisionNode from './DecisionNode.vue'
+import DecisionLinkPanel, { type RelatedTopicRef } from './DecisionLinkPanel.vue'
 
 const { t, locale } = useI18n()
 
@@ -100,12 +104,37 @@ onMounted(() => { void load() })
 // 节点不分组：决策流按产生顺序平铺，存档态由卡片自身的状态点 + 状态芯片表达
 // （项目方裁决：存档内容是沉淀下来的智慧，不与开放决策分高低、不折叠隐藏）
 
-// ── 跨会议演变归属（角标数据源；失败静默降级，不阻塞面板） ──
+// ── 跨会议演变归属（角标 + 内嵌关联面板数据源；失败静默降级，不阻塞面板） ──
 const evolution = ref<Record<string, NodeEvolution>>({})
 async function loadEvolution() {
   try { evolution.value = await fetchTaskEvolution(props.taskId) } catch { /* 无角标降级 */ }
 }
 onMounted(loadEvolution)
+
+// 本会议涉及的跨会议议题（去重后交给底部内嵌关联面板）
+const relatedTopics = computed<RelatedTopicRef[]>(() => {
+  const seen = new Map<string, RelatedTopicRef>()
+  for (const info of Object.values(evolution.value)) {
+    if (seen.has(info.topic_key)) continue
+    seen.set(info.topic_key, {
+      topic_key: info.topic_key,
+      title: info.topic_title || '',
+      meeting_count: info.meeting_count,
+      latest_decision_id: info.latest?.decision_id || '',
+    })
+  }
+  return [...seen.values()]
+})
+
+// 点击演变角标：就地展开底部关联面板并定位，不跳转页面（保持当前会议查看上下文）
+const relatedPanelRef = ref<{ openTopic: (topicKey: string, focusDecisionId?: string) => void } | null>(null)
+function openRelatedTopic(topicKey: string, focusDecisionId?: string) {
+  void relatedPanelRef.value?.openTopic(topicKey, focusDecisionId)
+}
+
+function evoBadgeButton(label: string, onClick: () => void) {
+  return h('button', { class: 'db-evo-badge-link', type: 'button', onClick }, label)
+}
 
 // 内联角标组件（仅本面板使用）：main=本节点即最新推进；history=新讨论在别处
 const EvolutionBadge = (nodeProps: { info: NodeEvolution }) => h(
@@ -119,15 +148,21 @@ const EvolutionBadge = (nodeProps: { info: NodeEvolution }) => h(
       h('path', { d: 'M6.8 11l10.4-4.8M6.8 13l10.4 4.8' }),
     ]),
     nodeProps.info.role === 'main'
-      ? h(RouterLink, { class: 'db-evo-badge-link', to: topicCenterLink(nodeProps.info.topic_key) },
-          () => t('decisions.meeting_evo_badge_main', { count: nodeProps.info.meeting_count }))
+      ? evoBadgeButton(
+          t('decisions.meeting_evo_badge_main', { count: nodeProps.info.meeting_count }),
+          () => openRelatedTopic(nodeProps.info.topic_key),
+        )
       : h('span', { class: 'db-evo-badge-grp' }, [
           t('decisions.meeting_evo_badge_history') + ' ',
-          h(RouterLink, { class: 'db-evo-badge-link', to: meetingNodeLink(nodeProps.info.latest.task_id, nodeProps.info.latest.decision_id) },
-            () => t('decisions.meeting_evo_latest_in', { meeting: nodeProps.info.latest.meeting_title || '' })),
+          evoBadgeButton(
+            t('decisions.meeting_evo_latest_in', { meeting: nodeProps.info.latest.meeting_title || '' }),
+            () => openRelatedTopic(nodeProps.info.topic_key, nodeProps.info.latest?.decision_id),
+          ),
           ' · ',
-          h(RouterLink, { class: 'db-evo-badge-link', to: topicCenterLink(nodeProps.info.topic_key) },
-            () => t('decisions.meeting_evo_view_topic')),
+          evoBadgeButton(
+            t('decisions.meeting_evo_view_topic'),
+            () => openRelatedTopic(nodeProps.info.topic_key),
+          ),
         ]),
   ],
 )
@@ -199,7 +234,10 @@ const summaryText = computed(() => {
 }
 .db-evo-badge-ico { flex-shrink: 0; color: var(--accent); opacity: 0.8; }
 .db-evo-badge-grp { min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; }
-.db-evo-badge-link { color: var(--accent); text-decoration: none; }
+.db-evo-badge-link {
+  padding: 0; border: none; background: transparent; font: inherit; line-height: inherit;
+  color: var(--accent); text-decoration: none; cursor: pointer;
+}
 .db-evo-badge-link:hover { text-decoration: underline; }
 
 /* 锚点高亮：outline 闪烁（不动布局） */

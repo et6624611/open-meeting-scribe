@@ -148,6 +148,12 @@ export interface VoiceprintMatchItem {
   margin: number
 }
 
+/** 参会人名单条目：id=说话人档案 UUID（手打名为空串），name=存取姓名 */
+export interface RosterEntry {
+  id: string
+  name: string
+}
+
 export interface Task {
   task_id: string
   status: TaskStatus
@@ -178,7 +184,9 @@ export interface Task {
   /** 已忽略声纹建议的 speaker_id（重跑识别自动清空） / Speaker ids with dismissed suggestions */
   voiceprint_dismissed?: number[] | null
   speaker_uuid_mapping: Record<string, string>
-  roster: string[]
+  /** 参会人名单：{id: 档案UUID（手打名为空）, name: 存取姓名}；旧任务可能仍是纯字符串数组
+   *  Meeting roster entries; legacy task JSON may still hold plain strings */
+  roster: Array<RosterEntry | string>
   title: string | null
   decisions: DecisionItem[]
   chapters: Chapter[]

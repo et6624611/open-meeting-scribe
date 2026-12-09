@@ -2,6 +2,7 @@
  * 说话人 API 封装 / Speaker API wrapper
  */
 import client from './client'
+import type { RosterEntry } from './types'
 
 export interface Speaker {
   id: string
@@ -85,7 +86,7 @@ export async function applySpeakerNames(taskId: string, mapping: Record<string, 
 }
 
 /** 更新参会人名单（独立于说话人绑定） / Update meeting roster (independent of speaker binding) */
-export async function updateRoster(taskId: string, roster: string[]): Promise<{ roster: string[] }> {
-  const { data } = await client.put<{ roster: string[] }>(`/api/tasks/${taskId}/roster`, { roster })
+export async function updateRoster(taskId: string, roster: RosterEntry[]): Promise<{ roster: RosterEntry[] }> {
+  const { data } = await client.put<{ roster: RosterEntry[] }>(`/api/tasks/${taskId}/roster`, { roster })
   return data
 }

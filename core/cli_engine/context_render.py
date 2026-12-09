@@ -428,7 +428,7 @@ def _write_board_files(ctx: Path, task_id: str | None, written: list[str]) -> No
         "",
         "> `main.md` 是 `data/tasks/{task_id}.insight.md` 的 Markdown 正文基线，版本以本索引为准。",
         "> 修订前先 Read `main.md`；文件不存在表示首版，revision=0。",
-        "> 落盘调用 revise_insight_board(markdown=<完整新版>, expected_revision=<读到的版本号>)；",
+        "> 落盘调用 mcp__oms-tools__revise_insight_board(markdown=<完整新版>, expected_revision=<读到的版本号>)；",
         "> MCP 引擎下务必用全名 mcp__oms-tools__revise_insight_board，裸名会报 Tool not found。",
         "> 收到 `stale_baseline` 说明基线已过期，重读后再改，不要硬写覆盖。",
         "> 正文使用 GFM；图解放在 ```mermaid fence 中；保留 <!-- section-id: ... --> 节锚点。",

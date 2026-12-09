@@ -16,7 +16,8 @@
     "projects": "Knowledge Base",
     "library": "Meeting Library",
     "decisions": "Decision Center",
-    "agents": "Agents"
+    "agents": "Agents",
+    "memory": "AI Memory"
   },
   "tab_chat": "Chat",
   "tab_context": "Context",

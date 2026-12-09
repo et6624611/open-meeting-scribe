@@ -55,7 +55,7 @@ class TaskSpeakerMapping(BaseModel):
 
 
 class RosterUpdate(BaseModel):
-    roster: list[str]  # 参会人姓名列表 / Participant name list
+    roster: list  # 参会人条目：字符串（旧格式/手打名）或 {"id": uuid, "name": 名} / Participant entries: str (legacy/free-typed) or {id, name}
 
 
 @router.get("/api/speakers")
@@ -81,6 +81,7 @@ def create_speaker(data: SpeakerCreate):
 @router.put("/api/speakers/{speaker_id}")
 def update_speaker(speaker_id: str, data: SpeakerUpdate):
     """更新说话人（写 speakers.json） / Update speaker (writes speakers.json)"""
+    old = speakers.get_speaker_by_id(speaker_id)
     speaker = speakers.update_speaker(
         speaker_id=speaker_id,
         name=data.name.strip() if data.name else None,
@@ -89,7 +90,36 @@ def update_speaker(speaker_id: str, data: SpeakerUpdate):
     )
     if not speaker:
         raise HTTPException(404, _("Speaker not found"))
+    # 改名联动：把各会议 roster 里指向本人的条目刷新为「id + 新名」，
+    # 旧格式（纯姓名、无 id）按旧名命中补齐，避免纪要顶部人员栏停留在旧名。
+    # Rename sync: relink each meeting's roster entry to this profile with the new name.
+    if old and data.name and old.name != speaker.name:
+        _relink_roster_rename(speaker_id, old.name, speaker.name)
     return speaker.to_dict()
+
+
+def _relink_roster_rename(speaker_id: str, old_name: str, new_name: str) -> None:
+    """改名后回填全部会议的参会人名单条目（旧格式按旧名命中；已挂 id 的直接刷新姓名快照）。"""
+    old = speakers.normalize_speaker_name(old_name)
+    new = speakers.normalize_speaker_name(new_name)
+    if not old or not new or old == new:
+        return
+    for tid, task in tasks.items():
+        roster = task.get("roster")
+        if not roster:
+            continue
+        changed = False
+        updated = []
+        for entry in speakers.normalize_roster(roster):
+            if entry["id"] == speaker_id or (not entry["id"] and entry["name"] == old):
+                entry = {"id": speaker_id, "name": new}
+                changed = True
+            updated.append(entry)
+        if changed:
+            task["roster"] = updated
+            _mark_modified(tid)
+            save_task_to_disk(tid)
+    logger.info(f"说话人改名联动 roster: {old} → {new}")
 
 
 @router.delete("/api/speakers/{speaker_id}")
@@ -460,14 +490,9 @@ def update_roster(task_id: str, data: RosterUpdate):
     if task_id not in tasks:
         raise HTTPException(404, _("Task not found"))
 
-    # 去重 + 去空 / Deduplicate + strip empties
-    seen: set[str] = set()
-    cleaned: list[str] = []
-    for name in data.roster:
-        n = name.strip()
-        if n and n not in seen:
-            seen.add(n)
-            cleaned.append(n)
+    # 归一 + 去重：带档案 UUID 的条目按档案当前姓名落库，改名后读取侧可实时解析
+    # Normalize + dedupe: entries referencing a profile store its current name; rename resolves at read time
+    cleaned = speakers.resolve_roster(data.roster)
 
     tasks[task_id]["roster"] = cleaned
     _mark_modified(task_id)

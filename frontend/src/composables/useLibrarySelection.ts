@@ -6,6 +6,7 @@ import { showToast } from '@/composables/useToast'
 import { downloadSummaryUrl, type SummaryFormat } from '@/api/tasks'
 import { getSpeakerColor } from '@/utils/speakerColors'
 import { isPlaceholderName } from '@/utils/speakerDisplay'
+import { toRosterEntries, type RosterLike } from '@/utils/roster'
 import { resolveSpeakerSeconds, speakerPct } from '@/utils/speakerShare'
 import { highlightText } from '@/utils/search'
 import type { Task, TaskStatus } from '@/api/types'
@@ -230,8 +231,8 @@ export function useLibrarySelection() {
     )
     const seen = new Set<string>()
     const list: string[] = []
-    for (const raw of task.roster || []) {
-      const name = String(raw).trim()
+    for (const entry of toRosterEntries(task.roster as RosterLike[])) {
+      const name = entry.name.trim()
       if (!name || bound.has(name) || seen.has(name)) continue
       seen.add(name)
       list.push(name)

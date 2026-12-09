@@ -74,6 +74,102 @@ def normalize_speaker_mapping(mapping: dict | None) -> dict:
 
 
 # ============================================================
+# 参会人名单（roster）——档案 UUID 引用 / Meeting roster with speaker refs
+# ============================================================
+#
+# 条目契约：{"id": <说话人档案 UUID 或 "">, "name": <存取姓名>}。
+# 从档案选择加入的参会人带 id，改名后读取侧按档案当前姓名实时解析（改名即同步）；
+# 纯手打/历史字符串条目 id 为空，按存取名展示。旧格式（纯字符串数组）读取时归一为
+# id="" 的条目，存量数据零迁移。
+
+
+def normalize_roster_entry(entry: object) -> dict | None:
+    """单条归一：str（旧格式/手打名）→ {id:"", name}；dict → {id, name}；空条目返回 None。"""
+    if isinstance(entry, dict):
+        rid = str(entry.get("id") or "").strip()
+        name = normalize_speaker_name(entry.get("name"))
+        if not rid and not name:
+            return None
+        return {"id": rid, "name": name}
+    name = normalize_speaker_name(entry)
+    return {"id": "", "name": name} if name else None
+
+
+def normalize_roster(roster: object) -> list[dict]:
+    """roster 归一 + 去重（按姓名去重，再按 id 去重），兼容旧字符串数组。"""
+    if not roster:
+        return []
+    out: list[dict] = []
+    seen_ids: set[str] = set()
+    seen_names: set[str] = set()
+    for entry in roster:
+        item = normalize_roster_entry(entry)
+        if not item:
+            continue
+        rid = item["id"]
+        name = item["name"]
+        if name and name in seen_names:
+            continue
+        if rid and rid in seen_ids:
+            continue
+        if rid:
+            seen_ids.add(rid)
+        if name:
+            seen_names.add(name)
+        out.append(item)
+    return out
+
+
+def resolve_roster(
+    roster: object,
+    name_by_id: dict[str, str] | None = None,
+) -> list[dict]:
+    """读取侧解析：带 id 且档案存在的条目取档案当前姓名（改名实时生效），否则用存取名。
+
+    name_by_id：可选 {uuid: name} 快照，批量列表场景由调用方读一次档案后传入，避免逐条读盘。
+    旧格式（无 id）条目若姓名在档案中唯一命中，则补挂该档案 id（不落盘），
+    使后续改名也能实时跟随。
+    """
+    items = normalize_roster(roster)
+    if not items:
+        return []
+    if name_by_id is None:
+        name_by_id = get_speaker_name_map()
+    # 姓名 → 档案 id（仅唯一命中可回填，重名不猜） / Unique-name → uuid for legacy backfill
+    ids_by_name: dict[str, list[str]] = {}
+    for uid, name in name_by_id.items():
+        normalized = normalize_speaker_name(name)
+        if normalized:
+            ids_by_name.setdefault(normalized, []).append(uid)
+    out: list[dict] = []
+    for item in items:
+        rid = item["id"]
+        name = item["name"]
+        if not rid:
+            matched = ids_by_name.get(name) or []
+            if len(matched) == 1:
+                rid = matched[0]
+        live = name_by_id.get(rid) if rid else None
+        out.append({"id": rid, "name": live or name})
+    return out
+
+
+def roster_names(
+    roster: object,
+    name_by_id: dict[str, str] | None = None,
+) -> list[str]:
+    """展平为姓名列表（去重、去空），供检索 / AI 上下文等按名消费方复用。"""
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in resolve_roster(roster, name_by_id):
+        name = item["name"]
+        if name and name not in seen:
+            seen.add(name)
+            out.append(name)
+    return out
+
+
+# ============================================================
 # 数据模型 / Data models
 # ============================================================
 

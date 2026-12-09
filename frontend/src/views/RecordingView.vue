@@ -282,7 +282,9 @@ const rosterSearchRef = ref<HTMLInputElement | null>(null)
 
 const filteredRosterSpeakers = computed(() => {
   const q = rosterSearch.value.toLowerCase().trim()
-  let list = speakers.value.filter(s => !rosterComposable.roster.value.includes(s.name))
+  let list = speakers.value.filter(
+    s => !rosterComposable.roster.value.some(r => (r.id && r.id === s.id) || r.name === s.name)
+  )
   if (q) list = list.filter(s => s.name.toLowerCase().includes(q) || (s.role || '').toLowerCase().includes(q))
   return list
 })
@@ -298,7 +300,7 @@ function toggleRosterDropdown() {
 }
 
 function onRosterSelect(s: Speaker) {
-  rosterComposable.addMember(s.name)
+  rosterComposable.addMember({ id: s.id, name: s.name })
   rosterSearch.value = ''
   rosterFocusIdx.value = -1
 }
@@ -307,8 +309,8 @@ async function onRosterCreate() {
   const name = rosterSearch.value.trim()
   if (!name) return
   try {
-    await createSpeaker(name)
-    rosterComposable.addMember(name)
+    const spk = await createSpeaker(name)
+    rosterComposable.addMember({ id: spk.id, name: spk.name })
     rosterSearch.value = ''
     rosterFocusIdx.value = -1
   } catch (e) {

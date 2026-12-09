@@ -569,6 +569,7 @@ export function useAiChat() {
       原消息附件随消息保留重发（截断前捕获）。 */
   async function editAndResend(index: number, text: string, override?: CoreSendOverride) {
     if (isLoading.value) return
+    if (!text?.trim()) return
     if (index < 0 || index >= aiSessions.activeMessages.length) return
     const originalAttachments = aiSessions.activeMessages[index]?.attachments
     aiSessions.activeMessages.splice(index)

@@ -173,10 +173,10 @@ def _tool_get_meeting_info(task_id: str | None) -> str:
         return json.dumps({"info": "当前没有关联的会议"}, ensure_ascii=False)
     task = tasks[task_id]
     # roster：已绑定姓名 + 手工录入名单 + 统计
-    from core.speakers import normalize_speaker_mapping
+    from core.speakers import normalize_speaker_mapping, roster_names
     _map = normalize_speaker_mapping(task.get("speaker_mapping"))
     bound_names = [name for name in _map.values() if name]
-    manual_roster = [str(n).strip() for n in (task.get("roster") or []) if str(n).strip()]
+    manual_roster = roster_names(task.get("roster"))
     # 合并去重（bound 优先保留顺序，manual 补充 bound 没有的）
     seen: set[str] = set()
     all_names: list[str] = []
@@ -427,10 +427,10 @@ def _tool_get_meeting_detail(task_id: str, transcript_limit: object = 0) -> str:
         })
 
     # roster：已绑定姓名 + 手工录入名单 + 总说话人数（从 dialogue 去重 speaker_id 现算）
-    from core.speakers import normalize_speaker_mapping
+    from core.speakers import normalize_speaker_mapping, roster_names
     _map = normalize_speaker_mapping(task.get("speaker_mapping"))
     bound_names = [name for name in _map.values() if name]
-    manual_roster = [str(n).strip() for n in (task.get("roster") or []) if str(n).strip()]
+    manual_roster = roster_names(task.get("roster"))
     seen: set[str] = set()
     all_names: list[str] = []
     for name in bound_names + manual_roster:

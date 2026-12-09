@@ -101,5 +101,20 @@
   "meeting_evo_view_topic": "topic timeline",
   "meeting_evo_from_banner": "From Decision Center · viewing the evolution of \"{title}\"",
   "meeting_evo_banner_goto_center": "Back to center",
-  "meeting_evo_banner_dismiss": "Dismiss banner"
+  "meeting_evo_banner_dismiss": "Dismiss banner",
+  "related_title": "Related across meetings",
+  "related_count": "{count} topic(s)",
+  "related_hint": "These topics keep being discussed in this and other meetings. Edit them in place; each edit is saved back to its own meeting.",
+  "related_expand_all": "Expand all",
+  "related_collapse_all": "Collapse all",
+  "related_loading": "Loading related content…",
+  "related_load_failed": "Failed to load related content",
+  "related_item_missing": "This topic's related content changed; collapse and expand it again",
+  "related_meetings": "Across {count} meetings",
+  "related_role_main": "Latest",
+  "related_role_history": "Earlier",
+  "related_role_superseded": "Superseded",
+  "related_copy": "Copy all related content of this topic",
+  "related_copy_ok": "Related content copied",
+  "related_copy_failed": "Copy failed; select the text manually"
 }

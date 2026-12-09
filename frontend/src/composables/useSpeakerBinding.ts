@@ -69,7 +69,7 @@ export function useSpeakerBinding(
         const pct = totalMs > 0 ? Math.round((durMs / totalMs) * 100) : 0
         // REQ-SPK-RN H1/D5：存量占位名（mapping 直存 Speaker N）经判定器收敛，未绑定态统一中性文案
         const displayName = normalizeSpeakerName(uuid ? disambigMap.get(uuid) : '') || normalizeSpeakerName(mapping?.[String(sid)]) || t('generating.speaker_default')
-        return { sid, durMs, pct, color: getSpeakerColor(String(sid)), name: normalizeSpeakerName(bound?.name), displayName, bound: !!bound }
+        return { sid, uuid: uuid || '', durMs, pct, color: getSpeakerColor(String(sid)), name: normalizeSpeakerName(bound?.name), displayName, bound: !!bound }
       })
   })
 

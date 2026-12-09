@@ -16,7 +16,8 @@
     "projects": "知识库",
     "library": "会议库",
     "decisions": "决策中心",
-    "agents": "智能体"
+    "agents": "智能体",
+    "memory": "AI 记忆"
   },
   "tab_chat": "对话",
   "tab_context": "上下文",

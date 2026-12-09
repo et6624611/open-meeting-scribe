@@ -158,6 +158,7 @@ import DurationDial from '@/components/common/DurationDial.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import TaskContextMenu from './TaskContextMenu.vue'
 import { highlightText } from '@/utils/search'
+import { toRosterEntries, type RosterLike } from '@/utils/roster'
 import { getSpeakerColor, getSpeakerBg, getSpeakerTextColor } from '@/utils/speakerColors'
 import { resolveSpeakerSeconds, speakerPct } from '@/utils/speakerShare'
 
@@ -207,7 +208,9 @@ interface HoverAttendee {
 
 const allAttendees = computed<HoverAttendee[]>(() => {
   const mapping = props.task.speaker_mapping || {}
-  const roster = (props.task.roster || []).map(n => String(n).trim()).filter(Boolean)
+  // 已绑定说话人按档案 UUID 判定，改名后 roster 与 binding 即便姓名快照不同也按人只出现一次
+  const boundUuids = new Set(Object.values(props.task.speaker_uuid_mapping || {}).filter(Boolean))
+  const roster = toRosterEntries(props.task.roster as RosterLike[])
 
   const result: HoverAttendee[] = []
   const seenNames = new Set<string>()
@@ -225,8 +228,11 @@ const allAttendees = computed<HoverAttendee[]>(() => {
       borderColor: getSpeakerColor(id),
     })
   }
-  // 顺序 2：手工 roster（去重同名）
-  for (const name of roster) {
+  // 顺序 2：手工 roster（去重同名；已绑定人的条目跳过，避免改名后同一人出现两次）
+  for (const entry of roster) {
+    const name = entry.name
+    if (!name) continue
+    if (entry.id && boundUuids.has(entry.id)) continue
     if (seenNames.has(name)) continue
     seenNames.add(name)
     const hashKey = name.length + name.charCodeAt(0)
@@ -295,7 +301,7 @@ const dotClass = computed(() => {
 
 const statusLabel = computed(() => {
   const map: Record<string, string> = {
-    recording: t('task.status.recording'), pending: t('task.status.pending'), processing: t('common.processing'),
+    recording: t('task.status.recording'), pending: t('task.status.pending'), processing: t('common.status.processing'),
     transcribing: t('task.status.transcribing'),
     awaiting_mapping: t('task.status.awaiting_mapping'), summarizing: t('task.status.summarizing'),
     completed: t('task.status.completed'), failed: t('task.status.failed'),
